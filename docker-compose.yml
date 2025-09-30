@@ -1,0 +1,183 @@
+services:
+  # ======================
+  # Infra (default profile)
+  # ======================
+  user-db:
+    image: postgres:15-alpine
+    container_name: user_db
+    environment:
+      POSTGRES_DB: user_db
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    ports: ["5432:5432"]
+    volumes: ["user_pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  triage-db:
+    image: postgres:15-alpine
+    container_name: triage_db
+    environment:
+      POSTGRES_DB: triage_db
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    ports: ["5433:5432"]
+    volumes: ["triage_pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  queue-db:
+    image: postgres:15-alpine
+    container_name: queue_db
+    environment:
+      POSTGRES_DB: queue_db
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    ports: ["5434:5432"]
+    volumes: ["queue_pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  notification-db:
+    image: postgres:15-alpine
+    container_name: notification_db
+    environment:
+      POSTGRES_DB: notification_db
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    ports: ["5435:5432"]
+    volumes: ["notification_pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: rabbitmq_core
+    ports:
+      - "5672:5672"   # AMQP
+      - "15672:15672" # Console
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # ======================
+  # Apps (profile: app)
+  # ======================
+  user-service:
+    profiles: ["app"]
+    build:
+      context: ../7ADJT-user-service
+      dockerfile: Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      # Datasource: usar hostnames dos serviços do compose
+      SPRING_DATASOURCE_URL: jdbc:postgresql://user_db:5432/user_db
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      # Opcional: Flyway ON
+      SPRING_FLYWAY_ENABLED: "true"
+      # Actuator/Swagger (se usar springdoc)
+      SERVER_PORT: "8081"
+    depends_on:
+      user-db:
+        condition: service_healthy
+    ports: ["8081:8081"]
+    restart: unless-stopped
+
+  triage-service:
+    profiles: ["app"]
+    build:
+      context: ../7ADJT-triage-service
+      dockerfile: Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATASOURCE_URL: jdbc:postgresql://triage_db:5432/triage_db
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      SPRING_FLYWAY_ENABLED: "true"
+      # RabbitMQ (nome do serviço do compose)
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: "5672"
+      SPRING_RABBITMQ_USERNAME: guest
+      SPRING_RABBITMQ_PASSWORD: guest
+      SERVER_PORT: "8082"
+    depends_on:
+      triage-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    ports: ["8082:8082"]
+    restart: unless-stopped
+
+  queue-service:
+    profiles: ["app"]
+    build:
+      context: ../7ADJT-queue-service
+      dockerfile: Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATASOURCE_URL: jdbc:postgresql://queue_db:5432/queue_db
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      SPRING_FLYWAY_ENABLED: "true"
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: "5672"
+      SPRING_RABBITMQ_USERNAME: guest
+      SPRING_RABBITMQ_PASSWORD: guest
+      SERVER_PORT: "8083"
+    depends_on:
+      queue-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    ports: ["8083:8083"]
+    restart: unless-stopped
+
+  notification-service:
+    profiles: ["app"]
+    build:
+      context: ../7ADJT-notification-service
+      dockerfile: Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATASOURCE_URL: jdbc:postgresql://notification_db:5432/notification_db
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      SPRING_FLYWAY_ENABLED: "true"
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: "5672"
+      SPRING_RABBITMQ_USERNAME: guest
+      SPRING_RABBITMQ_PASSWORD: guest
+      SERVER_PORT: "8084"
+    depends_on:
+      notification-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    ports: ["8084:8084"]
+    restart: unless-stopped
+
+volumes:
+  user_pgdata:
+  triage_pgdata:
+  queue_pgdata:
+  notification_pgdata:
